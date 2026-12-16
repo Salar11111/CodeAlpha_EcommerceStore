@@ -2,9 +2,11 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { body, validationResult } from 'express-validator';
+import Product from '../models/Product.js';
 import User from '../models/User.js';
 import { protect } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { publicUser } from '../utils/serializers.js';
 
 const router = Router();
 
@@ -12,13 +14,15 @@ function sign(user) {
   return jwt.sign({ id: user._id.toString() }, process.env.JWT_SECRET, { expiresIn: '7d' });
 }
 
-function publicUser(user) {
+function authCookieOptions() {
+  const requested = (process.env.COOKIE_SAMESITE || 'lax').toLowerCase();
+  const sameSite = ['lax', 'strict', 'none'].includes(requested) ? requested : 'lax';
   return {
-    id: user._id,
-    name: user.name,
-    email: user.email,
-    role: user.role || 'customer',
-    savedAddress: user.savedAddress || {},
+    httpOnly: true,
+    sameSite,
+    secure: process.env.NODE_ENV === 'production' || sameSite === 'none',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
   };
 }
 
@@ -29,6 +33,19 @@ function check(req, res) {
     return false;
   }
   return true;
+}
+
+function readAddress(payload = {}) {
+  return {
+    fullName: String(payload.fullName || '').trim(),
+    phone: String(payload.phone || '').trim(),
+    line1: String(payload.line1 || '').trim(),
+    line2: String(payload.line2 || '').trim(),
+    city: String(payload.city || '').trim(),
+    state: String(payload.state || '').trim(),
+    postalCode: String(payload.postalCode || '').trim(),
+    country: String(payload.country || '').trim(),
+  };
 }
 
 router.post(
@@ -42,7 +59,9 @@ router.post(
     const existing = await User.findOne({ email });
     if (existing) return res.status(409).json({ message: 'Email is already registered' });
     const user = await User.create({ name, email, password: await bcrypt.hash(password, 10) });
-    res.status(201).json({ token: sign(user), user: publicUser(user) });
+    const token = sign(user);
+    res.cookie('token', token, authCookieOptions());
+    res.status(201).json({ user: publicUser(user) });
   })
 );
 
@@ -56,7 +75,9 @@ router.post(
     if (!user || !(await bcrypt.compare(req.body.password, user.password))) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
-    res.json({ token: sign(user), user: publicUser(user) });
+    const token = sign(user);
+    res.cookie('token', token, authCookieOptions());
+    res.json({ user: publicUser(user) });
   })
 );
 
@@ -69,17 +90,56 @@ router.get(
 );
 
 router.put(
+  '/profile',
+  protect,
+  asyncHandler(async (req, res) => {
+    if (req.body.name !== undefined) {
+      const name = String(req.body.name).trim();
+      if (!name) return res.status(400).json({ message: 'Name cannot be empty' });
+      req.user.name = name;
+    }
+    if (req.body.phone !== undefined) {
+      req.user.phone = String(req.body.phone).trim();
+      req.user.savedAddress.phone = req.user.phone;
+    }
+    await req.user.save();
+    res.json({ user: publicUser(req.user) });
+  })
+);
+
+router.put(
   '/address',
   protect,
   asyncHandler(async (req, res) => {
-    req.user.savedAddress = {
-      fullName: String(req.body.fullName || '').trim(),
-      line1: String(req.body.line1 || '').trim(),
-      city: String(req.body.city || '').trim(),
-      postalCode: String(req.body.postalCode || '').trim(),
-    };
+    req.user.savedAddress = readAddress(req.body);
+    if (req.user.savedAddress.phone) req.user.phone = req.user.savedAddress.phone;
     await req.user.save();
     res.json({ user: publicUser(req.user) });
+  })
+);
+
+router.post('/logout', (_req, res) => {
+  res.clearCookie('token', { path: '/' });
+  res.json({ ok: true });
+});
+
+// Restock notification subscription (kept for the product detail page).
+router.post(
+  '/restock-notifications',
+  asyncHandler(async (req, res) => {
+    const { productId, email, variantId } = req.body;
+    if (!productId || !email) {
+      return res.status(400).json({ message: 'Product ID and email are required' });
+    }
+    const product = await Product.findById(productId);
+    if (product) {
+      const already = product.restockNotifications.find((entry) => entry.email === email);
+      if (!already) {
+        product.restockNotifications.push({ email, variantId: variantId || undefined });
+        await product.save();
+      }
+    }
+    res.json({ ok: true, message: 'You will be notified when this product is back in stock.' });
   })
 );
 

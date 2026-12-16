@@ -1,75 +1,35 @@
-import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
+import AuthPanel from '../components/auth/AuthPanel';
 import { useAuth } from '../context/AuthContext';
 
 export default function AuthForm({ mode }) {
-  const isLogin = mode === 'login';
-  const { user, login, register } = useAuth();
-  const navigate = useNavigate();
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { user, loading } = useAuth();
 
-  if (user) return <Navigate to="/" replace />;
-
-  function update(event) {
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
-  }
-
-  async function onSubmit(event) {
-    event.preventDefault();
-    setError('');
-    setBusy(true);
-    try {
-      if (isLogin) await login(form.email, form.password);
-      else await register(form.name, form.email, form.password);
-      navigate('/');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  if (!loading && user) return <Navigate to="/" replace />;
 
   return (
-    <section className="auth-layout">
-      <div className="auth-poster">
-        <p className="eyebrow">Northline account</p>
-        <h1>{isLogin ? 'Welcome back.' : 'Open a shopper account.'}</h1>
-        <p>Save a cart, place an order, and keep a record of what you bought.</p>
-        {isLogin && <p className="demo-chip">demo@codealpha.dev · password123</p>}
+    <div className="grid min-h-[calc(100vh-160px)] lg:grid-cols-2">
+      <div className="relative hidden overflow-hidden bg-paper-deep lg:block">
+        <img
+          src="/products/hero-3.jpg"
+          alt="Atelier & Oak clothing"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-ink/55 via-transparent to-transparent" />
+        <blockquote className="absolute bottom-10 left-10 right-10 max-w-md text-paper">
+          <p className="font-serif text-[1.7rem] leading-[1.25]">
+            “Buy fewer things. Choose them carefully, then keep them for a very long time.”
+          </p>
+          <footer className="mt-4 text-[10px] uppercase tracking-[0.22em] text-paper/60">
+            The Atelier &amp; Oak rule
+          </footer>
+        </blockquote>
       </div>
-      <form className="panel" onSubmit={onSubmit}>
-        {!isLogin && (
-          <label>
-            Name
-            <input name="name" value={form.name} onChange={update} required />
-          </label>
-        )}
-        <label>
-          Email
-          <input name="email" type="email" value={form.email} onChange={update} required />
-        </label>
-        <label>
-          Password
-          <input name="password" type="password" value={form.password} onChange={update} minLength={6} required />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <button className="btn" type="submit" disabled={busy}>
-          {busy ? 'Please wait…' : isLogin ? 'Log in' : 'Create account'}
-        </button>
-        <p className="switch">
-          {isLogin ? (
-            <>
-              New here? <Link to="/register">Create an account</Link>
-            </>
-          ) : (
-            <>
-              Already registered? <Link to="/login">Log in</Link>
-            </>
-          )}
-        </p>
-      </form>
-    </section>
+      <div className="flex items-center justify-center px-5 py-14 sm:px-10">
+        <div className="w-full max-w-md">
+          <AuthPanel mode={mode} />
+        </div>
+      </div>
+    </div>
   );
 }
